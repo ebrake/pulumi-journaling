@@ -374,6 +374,10 @@ type HostFactory func(
 type UpdateOptions struct {
 	// CloudCredentialEnv overrides the Pulumi backend credentials passed to plugins.
 	CloudCredentialEnv map[string]string
+
+	// HintRecorder, if non-nil, is called with each product hint that providers report for their failures.
+	HintRecorder func(plugin.Hint)
+
 	// true if the step generator should calculate diffs in parallel via DiffSteps.
 	ParallelDiff bool
 
@@ -1428,7 +1432,12 @@ func (acts *updateActions) OnResourceStepPost(
 		// status and the summary already report it as awaiting.
 		_, awaited := errors.AsType[*plugin.AwaitError](err)
 		if !awaited {
-			acts.Opts.Diag.Errorf(diag.GetResourceOperationFailedError(errorURN), err)
+			diagnostic := diag.GetResourceOperationFailedError(errorURN)
+			if !isInternalStep {
+				state := step.Res()
+				diagnostic.SourceContext = deploy.NewSourceContext(state.SourcePosition, state.StackTrace)
+			}
+			acts.Opts.Diag.Errorf(diagnostic, err)
 		}
 		steps := atomic.LoadInt32(&acts.Steps)
 		acts.Opts.Events.resourceOperationFailedEvent(step, status, steps, awaited, acts.Opts.Debug, acts.Opts.ShowSecrets)
@@ -1658,7 +1667,12 @@ func (acts *previewActions) OnResourceStepPost(ctx any,
 			reportedURN = step.URN()
 		}
 
-		acts.Opts.Diag.Errorf(diag.GetPreviewFailedError(reportedURN), err)
+		diagnostic := diag.GetPreviewFailedError(reportedURN)
+		if !isInternalStep {
+			state := step.Res()
+			diagnostic.SourceContext = deploy.NewSourceContext(state.SourcePosition, state.StackTrace)
+		}
+		acts.Opts.Diag.Errorf(diagnostic, err)
 	} else {
 		op, record := step.Op(), step.Logical()
 		if acts.Opts.isRefresh && op == deploy.OpRefresh {

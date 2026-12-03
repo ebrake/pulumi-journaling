@@ -36,6 +36,10 @@ type Options struct {
 	Dest string
 	// Disable integrity checking of checkpoint files
 	DisableIntegrityChecking bool
+	// Specify a resource URN to leave in the source stack. Multiple resources can be specified using --exclude urn1 --exclude urn2. Wildcards (*, **) are also supported
+	Exclude []string
+	// Use the existing provider in the destination stack for moved resources, even if its inputs differ from the provider in the source stack
+	Force bool
 	// Show fully-qualified stack names
 	FullyQualifyStackNames bool
 	// Include all the parents of the moved resources as well
@@ -97,6 +101,20 @@ func Dest(v string) Option {
 func DisableIntegrityChecking(v bool) Option {
 	return func(o *Options) {
 		o.DisableIntegrityChecking = v
+	}
+}
+
+// Exclude returns an Option that sets Exclude.
+func Exclude(v []string) Option {
+	return func(o *Options) {
+		o.Exclude = v
+	}
+}
+
+// Force returns an Option that sets Force.
+func Force(v bool) Option {
+	return func(o *Options) {
+		o.Force = v
 	}
 }
 

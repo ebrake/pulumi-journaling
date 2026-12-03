@@ -18,6 +18,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"reflect"
 	"runtime"
 	"strconv"
@@ -603,6 +605,29 @@ func (c *resmonClientWithFeatures) SupportsFeature(
 	return c.ResourceMonitorClient.SupportsFeature(ctx, req, opts...)
 }
 
+func TestStackTraceModuleSourceFile(t *testing.T) {
+	t.Parallel()
+	const modulePath = "example.com/infra"
+	root := t.TempDir()
+	programDir := filepath.Join(root, "cmd", "deploy")
+	require.NoError(t, os.MkdirAll(programDir, 0o700))
+	require.NoError(t, os.WriteFile(filepath.Join(root, "go.mod"), []byte("module "+modulePath+"\n"), 0o600))
+
+	module := findStackTraceModule(programDir, modulePath)
+	assert.Equal(t, filepath.Join(programDir, "main.go"), module.sourceFile(modulePath+"/cmd/deploy/main.go"))
+	for _, file := range []string{
+		filepath.Join(programDir, "main.go"),
+		"example.com/infra-extra/main.go",
+		"example.com/infra@v1.2.3/main.go",
+		"example.com/infra/../main.go",
+	} {
+		assert.Equal(t, file, module.sourceFile(file))
+	}
+
+	otherModule := findStackTraceModule(programDir, "example.com/other")
+	assert.Equal(t, "example.com/other/main.go", otherModule.sourceFile("example.com/other/main.go"))
+}
+
 func TestGetStackTraceAndSourcePosition(t *testing.T) {
 	t.Parallel()
 
@@ -679,10 +704,14 @@ func TestSourcePosition(t *testing.T) {
 
 			require.NotNil(t, stackTrace)
 			require.True(t, len(stackTrace.Frames) > 1)
-			require.Equal(t, stackTrace.Frames[0].Pc, sourcePosition)
+			assert.Equal(t, pulumiSDKModule, stackTrace.Frames[0].Module)
+			assert.Equal(t, "pulumi", stackTrace.Frames[0].Origin)
+			assert.Contains(t, slice.Map(stackTrace.Frames, func(f *pulumirpc.StackFrame) *pulumirpc.SourcePosition {
+				return f.Pc
+			}), sourcePosition)
 
 			t.Log(strings.Join(slice.Map(stackTrace.Frames, func(f *pulumirpc.StackFrame) string {
-				return fmt.Sprintf("%v:%v", f.Pc.Uri, f.Pc.Line)
+				return fmt.Sprintf("%v:%v", f.GetPc().GetUri(), f.GetPc().GetLine())
 			}), "\n"))
 
 			return "myID", resource.PropertyMap{"foo": resource.NewProperty("qux")}, nil
@@ -1407,7 +1436,10 @@ func TestInvokeSourceContext(t *testing.T) {
 				assert.Equal(t, int32(sourceLine), req.SourcePosition.Line)
 				require.NotEmpty(t, req.GetStackTrace().GetFrames())
 				assert.True(t, strings.HasSuffix(req.StackTrace.Frames[0].GetPc().GetUri(), "/context.go"))
-				assert.Contains(t, req.StackTrace.Frames, &pulumirpc.StackFrame{Pc: req.SourcePosition})
+				assert.Equal(t, "pulumi", req.StackTrace.Frames[0].Origin)
+				assert.Contains(t, slice.Map(req.StackTrace.Frames, func(f *pulumirpc.StackFrame) *pulumirpc.SourcePosition {
+					return f.Pc
+				}), req.SourcePosition)
 				assert.Equal(t, handle, req.ParentStackTraceHandle)
 			})
 		}

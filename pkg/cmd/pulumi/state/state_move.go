@@ -20,6 +20,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"strings"
 
 	pkgresource "github.com/pulumi/pulumi/pkg/v3/resource"
@@ -54,11 +55,13 @@ type stateMoveCmd struct {
 	Colorizer      colors.Colorization
 	Yes            bool
 	IncludeParents bool
+	Force          bool
 	// NewParent, when non-empty, is the URN of a resource already present in
 	// the destination stack to use as the parent of any moved resources whose
 	// source parent is not also being moved. If empty, such resources are
 	// reparented to the destination's root stack (the historical behaviour).
 	NewParent urn.URN
+	Excludes  []string
 
 	ws pkgWorkspace.Context
 }
@@ -69,6 +72,8 @@ func newStateMoveCommand() *cobra.Command {
 	var yes bool
 	var includeParents bool
 	var newParent string
+	var force bool
+	var excludes []string
 	stateMove := &stateMoveCmd{
 		Colorizer: cmdutil.GetGlobalColorization(),
 	}
@@ -80,6 +85,9 @@ func newStateMoveCommand() *cobra.Command {
 
 This command can be used to move resources from one stack to another. This can be useful when
 splitting a stack into multiple stacks or when merging multiple stacks into one.
+
+URNs may contain wildcards (*, **), and --exclude can be used to leave matching
+resources in the source stack.
 `,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
@@ -124,7 +132,9 @@ splitting a stack into multiple stacks or when merging multiple stacks into one.
 
 			stateMove.Yes = yes
 			stateMove.IncludeParents = includeParents
+			stateMove.Force = force
 			stateMove.NewParent = urn.URN(newParent)
+			stateMove.Excludes = excludes
 
 			if includeParents && newParent != "" {
 				return errors.New("--include-parents and --parent cannot be used together")
@@ -161,6 +171,13 @@ splitting a stack into multiple stacks or when merging multiple stacks into one.
 	cmd.Flags().StringVarP(&newParent, "parent", "", "",
 		"URN of a resource in the destination stack to parent moved resources under. "+
 			"Mutually exclusive with --include-parents")
+	cmd.Flags().BoolVar(&force, "force", false,
+		"Use the existing provider in the destination stack for moved resources, "+
+			"even if its inputs differ from the provider in the source stack")
+	cmd.Flags().StringArrayVarP(&excludes, "exclude", "x", nil,
+		"Specify a resource URN to leave in the source stack."+
+			" Multiple resources can be specified using --exclude urn1 --exclude urn2."+
+			" Wildcards (*, **) are also supported")
 
 	return cmd
 }
@@ -249,23 +266,29 @@ func (cmd *stateMoveCmd) Run(
 	}
 
 	resourcesToMove := make(map[string]*pkgresource.State)
-	providersToCopy := make(map[string]bool)
 	unmatchedArgs := mapset.NewSet(args...)
 	rootStackURN := ""
+	argTargets := make(map[string]deploy.UrnTargets, len(args))
+	for _, arg := range args {
+		argTargets[arg] = deploy.NewUrnTargets([]string{arg})
+	}
 	for _, res := range sourceSnapshot.Resources {
-		matchedArg := resourceMatches(res, args)
-		if matchedArg != "" {
-			if strings.HasPrefix(string(res.Type), providerPrefix) {
+		matchedArgs := resourceMatches(res, argTargets)
+		if len(matchedArgs) == 0 {
+			continue
+		}
+		if strings.HasPrefix(string(res.Type), providerPrefix) {
+			if slices.ContainsFunc(matchedArgs, func(arg string) bool { return !isURNGlob(arg) }) {
 				//nolint:lll
 				return errors.New("cannot move providers. Only resources can be moved, and providers will be included automatically")
 			}
-			if res.Type == resource.RootStackType && res.Parent == "" {
-				rootStackURN = string(res.URN)
-			}
-			resourcesToMove[string(res.URN)] = res
-			providersToCopy[res.Provider] = true
-			unmatchedArgs.Remove(matchedArg)
+			continue
 		}
+		if res.Type == resource.RootStackType && res.Parent == "" {
+			rootStackURN = string(res.URN)
+		}
+		resourcesToMove[string(res.URN)] = res
+		unmatchedArgs.RemoveAll(matchedArgs...)
 	}
 
 	for _, arg := range unmatchedArgs.ToSlice() {
@@ -290,7 +313,6 @@ func (cmd *stateMoveCmd) Run(
 					continue
 				}
 				resourcesToMove[string(parent.URN)] = parent
-				providersToCopy[parent.Provider] = true
 			}
 		}
 	}
@@ -302,13 +324,36 @@ func (cmd *stateMoveCmd) Run(
 				continue
 			}
 			resourcesToMove[string(dep.URN)] = dep
-			providersToCopy[dep.Provider] = true
 		}
 	}
 
 	// We don't want to include the root stack in the list of resources to move.  The root stack
 	// either already exists in the destination stack or will be created when we move the resources.
 	delete(resourcesToMove, rootStackURN)
+
+	excludeTargets := deploy.NewUrnTargets(cmd.Excludes)
+	if excludeTargets.IsConstrained() {
+		var excluded []*pkgresource.State
+		for u, res := range resourcesToMove {
+			if excludeTargets.Contains(res.URN) {
+				delete(resourcesToMove, u)
+				excluded = append(excluded, res)
+			}
+		}
+		for _, res := range excluded {
+			if _, ok := resourcesToMove[string(res.Parent)]; ok {
+				return fmt.Errorf("cannot exclude %s because its parent %s is being moved", res.URN, res.Parent)
+			}
+		}
+		if len(resourcesToMove) == 0 {
+			return errors.New("no resources left to move after applying --exclude")
+		}
+	}
+
+	providersToCopy := make(map[string]bool)
+	for _, res := range resourcesToMove {
+		providersToCopy[res.Provider] = true
+	}
 
 	// We want to move the resources in the order they appear in the source snapshot,
 	// so that resources with relationships are in the right order.  Also check which
@@ -384,6 +429,7 @@ func (cmd *stateMoveCmd) Run(
 	}
 
 	var brokenDestDependencies []brokenDependency
+	var forcedProviders []string
 	rewriteMap := make(map[string]string)
 	for _, res := range providers {
 		// Providers stay in the source stack, so we need a copy of the provider to be able to
@@ -418,7 +464,22 @@ func (cmd *stateMoveCmd) Run(
 				rewriteMap[fmt.Sprintf("%s::%s", res.URN, res.ID)] = fmt.Sprintf("%s::%s", destRes.URN, destRes.ID)
 				continue
 			}
-			return fmt.Errorf("provider %s already exists in destination stack", r.URN)
+			var differingKeys string
+			if keys := destRes.Inputs.Diff(r.Inputs).ChangedKeys(); len(keys) > 0 {
+				names := make([]string, len(keys))
+				for i, k := range keys {
+					names[i] = string(k)
+				}
+				differingKeys = " (" + strings.Join(names, ", ") + ")"
+			}
+			if !cmd.Force {
+				return fmt.Errorf("provider %s already exists in destination stack with different inputs%s. "+
+					"Use --force to use the destination stack's provider for the moved resources anyway",
+					r.URN, differingKeys)
+			}
+			forcedProviders = append(forcedProviders, fmt.Sprintf("%s%s", r.URN, differingKeys))
+			rewriteMap[originalProviderRef] = fmt.Sprintf("%s::%s", destRes.URN, destRes.ID)
+			continue
 		}
 
 		rewriteMap[originalProviderRef] = fmt.Sprintf("%s::%s", r.URN, r.ID)
@@ -434,6 +495,16 @@ func (cmd *stateMoveCmd) Run(
 		fmt.Fprintf(cmd.Stdout, "  - %s\n", res.URN)
 	}
 	fmt.Fprintf(cmd.Stdout, "\n")
+
+	if len(forcedProviders) > 0 {
+		fmt.Fprint(cmd.Stdout, cmd.Colorizer.Colorize(
+			colors.SpecWarning+"The following providers already exist in the destination stack with different inputs. "+
+				"Moved resources will use the destination stack's provider:\n\n"+colors.Reset))
+		for _, p := range forcedProviders {
+			fmt.Fprintf(cmd.Stdout, "  - %s\n", p)
+		}
+		fmt.Fprintf(cmd.Stdout, "\n")
+	}
 
 	for _, res := range resourcesToMoveOrdered {
 		// We need the original resources URNs later in case of errors, so make a copy here before modifying them.
@@ -542,7 +613,7 @@ None of the resources have been moved, it is safe to try again`, err)
 			var deleteCommands strings.Builder
 			// Iterate over the resources in reverse order, so resources with no dependencies will be deleted first.
 			for i := len(resourcesToMoveOrdered) - 1; i >= 0; i-- {
-				fmt.Fprintf(&deleteCommands, "\n    pulumi state delete --stack %s '%s'",
+				fmt.Fprintf(&deleteCommands, "\n    pulumi state remove --stack %s '%s'",
 					source.Ref().FullyQualifiedName(),
 					resourcesToMoveOrdered[i].URN)
 			}
@@ -564,13 +635,18 @@ None of the resources have been moved.  Please fix the error and try again`, err
 	return nil
 }
 
-func resourceMatches(res *pkgresource.State, args []string) string {
-	for _, arg := range args {
-		if string(res.URN) == arg {
-			return arg
+func resourceMatches(res *pkgresource.State, argTargets map[string]deploy.UrnTargets) []string {
+	var matched []string
+	for arg, targets := range argTargets {
+		if targets.Contains(res.URN) {
+			matched = append(matched, arg)
 		}
 	}
-	return ""
+	return matched
+}
+
+func isURNGlob(arg string) bool {
+	return strings.ContainsRune(arg, '*')
 }
 
 type dependencyType int
