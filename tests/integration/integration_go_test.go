@@ -1689,7 +1689,7 @@ outer:
 		case *dap.ExitedEvent:
 			// Ignore; its order relative to the terminated event is not guaranteed.
 		default:
-			t.Fatalf("unexpected DAP message waiting for terminated event: %T", resp)
+			require.FailNowf(t, "unexpected DAP message", "waiting for terminated event: %T", resp)
 		}
 	}
 	require.True(t, sawTerminated, "expected a terminated event")
@@ -1713,6 +1713,7 @@ func TestPluginDebuggerAttach(t *testing.T) {
 
 	e := ptesting.NewEnvironment(t)
 	defer e.DeleteIfNotFailed()
+	e.RunCommand("pulumi", "plugin", "install", "language", "yaml")
 
 	e.RunCommand("pulumi", "login", "--cloud-url", e.LocalURL())
 	e.ImportDirectory(filepath.Join("debug-plugin"))

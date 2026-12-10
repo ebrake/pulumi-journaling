@@ -488,8 +488,14 @@ func (sg *stepGenerator) validateSteps(steps []Step) ([]Step, error) {
 	for _, s := range steps {
 		logging.V(5).Infof("Checking step %s for %s", s.Op(), s.URN())
 
+		// Untargeted same steps retain the old URN, but their plans use the aliased program URN.
+		urn, isAliased := sg.aliased[s.URN()]
+		if !isAliased {
+			urn = s.URN()
+		}
+
 		if sg.deployment.plan != nil {
-			if resourcePlan, ok := sg.deployment.plan.ResourcePlans[s.URN()]; ok {
+			if resourcePlan, ok := sg.deployment.plan.ResourcePlans[urn]; ok {
 				if len(resourcePlan.Ops) == 0 {
 					return nil, fmt.Errorf("%v is not allowed by the plan: no more steps were expected for this resource", s.Op())
 				}
@@ -510,11 +516,6 @@ func (sg *stepGenerator) validateSteps(steps []Step) ([]Step, error) {
 
 		// If we're generating plans add the operation to the plan being generated
 		if sg.deployment.opts.GeneratePlan {
-			// Resource plan might be aliased
-			urn, isAliased := sg.aliased[s.URN()]
-			if !isAliased {
-				urn = s.URN()
-			}
 			if resourcePlan, ok := sg.deployment.newPlans.get(urn); ok {
 				// If the resource is in the plan, add the operation to the plan.
 				resourcePlan.Ops = append(resourcePlan.Ops, s.Op())
@@ -1465,7 +1466,7 @@ func (sg *stepGenerator) continueStepsFromImport(
 		if recreating || wasExternal || sg.isTargetedReplace(urn, old) || old == nil {
 			oldInputs = nil
 		}
-		inputDiff := oldInputs.Diff(inputs)
+		inputDiff := resource.FromResourceObjectDiff(oldInputs.Diff(inputs))
 
 		// Generate the output goal plan, if we're recreating or imported this it should already exist
 		if recreating || imported {
@@ -1494,11 +1495,17 @@ func (sg *stepGenerator) continueStepsFromImport(
 		if !ok {
 			if old == nil {
 				// We could error here, but we'll trigger an error later on anyway that Create isn't valid here
-			} else if err := checkMissingPlan(old, inputs, goal, sg.deployment.opts.ShowSecrets); err != nil {
+			} else if err := checkMissingPlan(
+				old,
+				resource.FromResourcePropertyMap(inputs),
+				goal, sg.deployment.opts.ShowSecrets); err != nil {
 				return nil, false, fmt.Errorf("resource %s violates plan: %w", urn, err)
 			}
 		} else {
-			if err := resourcePlan.checkGoal(oldInputs, inputs, goal, sg.deployment.opts.ShowSecrets); err != nil {
+			if err := resourcePlan.checkGoal(
+				resource.FromResourcePropertyMap(oldInputs),
+				resource.FromResourcePropertyMap(inputs),
+				goal, sg.deployment.opts.ShowSecrets); err != nil {
 				return nil, false, fmt.Errorf("resource %s violates plan: %w", urn, err)
 			}
 		}
@@ -3196,7 +3203,7 @@ func issueCheckErrors(deployment *Deployment, new *pkgresource.State, urn resour
 	if len(failures) == 0 {
 		return false
 	}
-	sourceContext := NewSourceContext(new.SourcePosition, new.StackTrace)
+	sourceContext := renderSourceContext(deployment.sourceContextProjectRoot(), new.SourcePosition, new.StackTrace)
 	return issueCheckFailures(func(d *diag.Diag, args ...any) {
 		d.SourceContext = sourceContext
 		deployment.Diag().Errorf(d, args...)

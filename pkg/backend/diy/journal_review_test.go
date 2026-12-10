@@ -443,11 +443,11 @@ func TestDIYJournalRequiredEntryWaitsForSubmittedPrefix(t *testing.T) {
 	select {
 	case <-gate.later:
 	case <-time.After(5 * time.Second):
-		t.Fatal("later write never reached storage")
+		require.FailNow(t, "later write never reached storage")
 	}
 	select {
 	case err := <-returned:
-		t.Fatalf("acknowledged past a durability gap: %v", err)
+		require.FailNowf(t, "acknowledged past a durability gap", "error: %v", err)
 	case <-time.After(50 * time.Millisecond):
 	}
 	entries, err := b.readJournalEntries(t.Context(), j.dir)

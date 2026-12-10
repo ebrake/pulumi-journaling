@@ -45,7 +45,7 @@ func (s *journalRecoveryStack) Ref() backend.StackReference { return nil }
 func TestReadOnlyOperationDoesNotRecoverJournal(t *testing.T) {
 	t.Parallel()
 	s := &journalRecoveryStack{owner: &journalRecoveryBackend{recover: func() error {
-		t.Fatal("read-only operation attempted journal recovery")
+		require.FailNow(t, "read-only operation attempted journal recovery")
 		return nil
 	}}}
 	require.NoError(t, recoverDIYJournal(t.Context(), s, true))

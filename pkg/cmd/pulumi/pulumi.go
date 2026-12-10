@@ -55,6 +55,7 @@ import (
 	"github.com/pulumi/pulumi/pkg/v3/cmd/pulumi/cancel"
 	"github.com/pulumi/pulumi/pkg/v3/cmd/pulumi/clispec"
 	"github.com/pulumi/pulumi/pkg/v3/cmd/pulumi/cloud"
+	cmdCmd "github.com/pulumi/pulumi/pkg/v3/cmd/pulumi/cmd"
 	"github.com/pulumi/pulumi/pkg/v3/cmd/pulumi/completion"
 	"github.com/pulumi/pulumi/pkg/v3/cmd/pulumi/config"
 	"github.com/pulumi/pulumi/pkg/v3/cmd/pulumi/console"
@@ -80,6 +81,7 @@ import (
 	"github.com/pulumi/pulumi/pkg/v3/cmd/pulumi/project/newcmd"
 	"github.com/pulumi/pulumi/pkg/v3/cmd/pulumi/rattler"
 	"github.com/pulumi/pulumi/pkg/v3/cmd/pulumi/schema"
+	"github.com/pulumi/pulumi/pkg/v3/cmd/pulumi/skill"
 	cmdStack "github.com/pulumi/pulumi/pkg/v3/cmd/pulumi/stack"
 	"github.com/pulumi/pulumi/pkg/v3/cmd/pulumi/state"
 	"github.com/pulumi/pulumi/pkg/v3/cmd/pulumi/templatecmd"
@@ -393,6 +395,7 @@ func NewPulumiCmd(hm *hints.Manager) (*cobra.Command, func()) {
 			ctx = cmdutil.ContextWithProcessStartTime(ctx, processStartTime)
 			ctx = httpstate.ContextWithAgentCredentialUse(ctx)
 			ctx = httpstate.ContextWithCommandName(ctx, cmd.CommandPath())
+			ctx = cmdCmd.ContextWithInvokedCommand(ctx, cmd.CommandPath(), changedFlagNames(cmd))
 			cmd.SetContext(ctx)
 
 			cmdutil.InitPprofServer(ctx)
@@ -440,6 +443,10 @@ func NewPulumiCmd(hm *hints.Manager) (*cobra.Command, func()) {
 		},
 		PersistentPostRun: func(cmd *cobra.Command, args []string) {
 			agentauth.MaybePrintClaimWarning(cmd.Context(), cmd.ErrOrStderr())
+
+			if wd, err := os.Getwd(); err == nil {
+				hm.OfferAgentSkillsForAgents(wd)
+			}
 
 			// Before exiting, if there is a new version of the CLI available, print it out.
 			jsonFlag := cmd.Flag("json")
@@ -602,6 +609,7 @@ func NewPulumiCmd(hm *hints.Manager) (*cobra.Command, func()) {
 			Name: "AI Commands",
 			Commands: []*cobra.Command{
 				neo.NewNeoCmd(),
+				skill.NewSkillCmd(hm),
 			},
 		},
 	})
@@ -740,17 +748,7 @@ func getCLIMetadata(cmd *cobra.Command, environ []string, args []string) map[str
 
 	command := cmd.CommandPath()
 
-	var flags strings.Builder
-	i := 0
-	cmd.Flags().VisitAll(func(f *pflag.Flag) {
-		if f.Changed {
-			if i > 0 {
-				flags.WriteRune(' ')
-			}
-			flags.WriteString("--" + f.Name)
-			i++
-		}
-	})
+	flags := strings.Join(changedFlagNames(cmd), " ")
 
 	if command == "pulumi plugin run" {
 		if len(args) > 0 {
@@ -786,11 +784,21 @@ func getCLIMetadata(cmd *cobra.Command, environ []string, args []string) map[str
 
 	metadata := map[string]string{
 		"Command":     command,
-		"Flags":       flags.String(),
+		"Flags":       flags,
 		"Environment": envString,
 	}
 
 	return metadata
+}
+
+func changedFlagNames(cmd *cobra.Command) []string {
+	var flags []string
+	cmd.Flags().VisitAll(func(f *pflag.Flag) {
+		if f.Changed {
+			flags = append(flags, "--"+f.Name)
+		}
+	})
+	return flags
 }
 
 // positionalArgs extracts positional arguments from a raw argument list,

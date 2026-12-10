@@ -1,0 +1,4 @@
+component: cli
+kind: improvement
+body: Upgrade pulumi-journaling to Pulumi 3.280.0
+time: 2026-12-09T00:00:00Z
