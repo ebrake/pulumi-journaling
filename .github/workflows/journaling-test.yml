@@ -43,6 +43,9 @@ jobs:
         run: python scripts/journaling-storage-test.py
       - name: Exercise shared state and command behavior
         working-directory: pkg
+        env:
+          # The fork does not provision credentials for Pulumi Cloud tests.
+          PULUMI_CI_SECRETS_UNAVAILABLE: 'true'
         run: go test -race ./backend ./backend/httpstate ./engine ./resource/stack ./cmd/pulumi/stack ./cmd/pulumi/state ./cmd/pulumi/operations ./engine/lifecycletest/...
       - name: Build repository linter
         run: |
