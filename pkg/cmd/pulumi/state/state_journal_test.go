@@ -22,10 +22,14 @@ import (
 	"testing"
 
 	"github.com/pulumi/pulumi/pkg/v3/backend"
+	"github.com/pulumi/pulumi/pkg/v3/backend/diy"
 	cmdBackend "github.com/pulumi/pulumi/pkg/v3/cmd/pulumi/backend"
+	"github.com/pulumi/pulumi/pkg/v3/resource/deploy"
+	"github.com/pulumi/pulumi/pkg/v3/secrets"
 	pkgWorkspace "github.com/pulumi/pulumi/pkg/v3/workspace"
 	"github.com/pulumi/pulumi/sdk/v3/go/common/diag"
 	"github.com/pulumi/pulumi/sdk/v3/go/common/diag/colors"
+	"github.com/pulumi/pulumi/sdk/v3/go/common/tokens"
 	"github.com/pulumi/pulumi/sdk/v3/go/common/workspace"
 
 	"github.com/stretchr/testify/require"
@@ -46,6 +50,41 @@ func TestRecoverJournalBeforeEditIgnoresNonDIYBackends(t *testing.T) {
 	t.Parallel()
 	s := &backend.MockStack{BackendF: nonDIYBackend}
 	require.NoError(t, recoverJournalBeforeEdit(t.Context(), s))
+}
+
+type journalRecoveryBackend struct {
+	diy.Backend
+	recovered []backend.StackReference
+}
+
+func (b *journalRecoveryBackend) RecoverJournal(_ context.Context, ref backend.StackReference) error {
+	b.recovered = append(b.recovered, ref)
+	return nil
+}
+
+func TestStateMoveRecoversBothStacksBeforeReading(t *testing.T) {
+	t.Parallel()
+
+	b := &journalRecoveryBackend{}
+	snapshotError := errors.New("destination snapshot unavailable")
+	stack := func(name tokens.QName, snapshotErr error) backend.Stack {
+		ref := &backend.MockStackReference{FullyQualifiedNameV: name}
+		return &backend.MockStack{
+			RefF:     func() backend.StackReference { return ref },
+			BackendF: func() backend.Backend { return b },
+			SnapshotF: func(context.Context, secrets.Provider) (*deploy.Snapshot, error) {
+				require.Contains(t, b.recovered, ref)
+				return &deploy.Snapshot{}, snapshotErr
+			},
+		}
+	}
+
+	source := stack("organization/project/source", nil)
+	dest := stack("organization/project/dest", snapshotError)
+	cmd := stateMoveCmd{}
+	err := cmd.ApplyMoves(t.Context(), []stackMove{{Source: source, Dest: dest}})
+	require.ErrorIs(t, err, snapshotError)
+	require.Equal(t, []backend.StackReference{source.Ref(), dest.Ref()}, b.recovered)
 }
 
 func TestJournalDiscardRequiresYes(t *testing.T) {

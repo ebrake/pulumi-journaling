@@ -561,34 +561,6 @@ func TestConfigBasicNodeJS(t *testing.T) {
 	})
 }
 
-// Tests configuration error from the perspective of a Pulumi program.
-//
-//nolint:paralleltest // ProgramTest calls t.Parallel()
-func TestConfigMissingJS(t *testing.T) {
-	integration.ProgramTest(t, &integration.ProgramTestOptions{
-		Dir:           filepath.Join("config_missing", "nodejs"),
-		Dependencies:  []string{"@pulumi/pulumi"},
-		Quick:         true,
-		ExpectFailure: true,
-		ExtraRuntimeValidation: func(t *testing.T, stackInfo integration.RuntimeValidationStackInfo) {
-			assert.NotEmpty(t, stackInfo.Events)
-			text1 := "Missing required configuration variable 'config_missing_js:notFound'"
-			text2 := "\tplease set a value using the command `pulumi config set --secret config_missing_js:notFound <value>`"
-			var found1, found2 bool
-			for _, event := range stackInfo.Events {
-				if event.DiagnosticEvent != nil && strings.Contains(event.DiagnosticEvent.Message, text1) {
-					found1 = true
-				}
-				if event.DiagnosticEvent != nil && strings.Contains(event.DiagnosticEvent.Message, text2) {
-					found2 = true
-				}
-			}
-			assert.True(t, found1, "expected error %q", text1)
-			assert.True(t, found2, "expected error %q", text2)
-		},
-	})
-}
-
 //nolint:paralleltest // ProgramTest calls t.Parallel()
 func TestConfigCaptureNodeJS(t *testing.T) {
 	integration.ProgramTest(t, &integration.ProgramTestOptions{
@@ -872,7 +844,7 @@ func TestPasswordlessPassphraseSecretsProvider(t *testing.T) {
 			require.NotNil(t, secretsProvider)
 			assert.Equal(t, secretsProvider.Type, "passphrase")
 
-			_, err := passphrase.NewPromptingPassphraseSecretsManagerFromState(secretsProvider.State)
+			_, err := passphrase.NewPromptingPassphraseSecretsManagerFromState(t.Context(), secretsProvider.State)
 			require.NoError(t, err)
 
 			out, ok := stackInfo.Outputs["out"].(map[string]any)
@@ -889,7 +861,7 @@ func TestPasswordlessPassphraseSecretsProvider(t *testing.T) {
 			require.NotNil(t, secretsProvider)
 			assert.Equal(t, secretsProvider.Type, "passphrase")
 
-			_, err := passphrase.NewPromptingPassphraseSecretsManagerFromState(secretsProvider.State)
+			_, err := passphrase.NewPromptingPassphraseSecretsManagerFromState(t.Context(), secretsProvider.State)
 			assert.Error(t, err) //nolint:forbidigo // pre-existing
 		},
 	})

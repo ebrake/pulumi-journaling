@@ -1,13 +1,13 @@
 # pulumi-journaling
 
-An independent fork of [Pulumi](https://github.com/pulumi/pulumi), maintained by **E Brake** <ebrake123@icloud.com>, with hardened, recoverable journaling for every DIY state storage backend: local files, Amazon S3 and compatible stores, Google Cloud Storage, Azure Blob Storage, and PostgreSQL. Based on upstream **v3.280.0** at commit [`357c057317e94837413c5f5b89f45964f5af480c`](https://github.com/pulumi/pulumi/commit/357c057317e94837413c5f5b89f45964f5af480c).
+An independent fork of [Pulumi](https://github.com/pulumi/pulumi), maintained by **E Brake** <ebrake123@icloud.com>, with hardened, recoverable journaling for every DIY state storage backend: local files, Amazon S3 and compatible stores, Google Cloud Storage, Azure Blob Storage, and PostgreSQL. Based on upstream **v3.281.0** at commit [`55377e805556a3f9466a72f118e6a7b5e67bbca6`](https://github.com/pulumi/pulumi/commit/55377e805556a3f9466a72f118e6a7b5e67bbca6).
 
 This project is independently maintained and is not affiliated with, sponsored by, or endorsed by Pulumi Corporation. Pulumi is a trademark of Pulumi Corporation.
 
 ## Install the latest published release
 
 ```sh
-python -m pip install pulumi-journaling==3.280.0.post1
+python -m pip install pulumi-journaling==3.281.0.post1
 pulumi-journaling version
 ```
 
