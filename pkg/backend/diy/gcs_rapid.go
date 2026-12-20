@@ -56,7 +56,7 @@ func gcsBackendMux(ctx context.Context, u *url.URL) (*blob.URLMux, *storage.Clie
 	}
 	options := []option.ClientOption{option.WithTokenSource(credentials.TokenSource)}
 	if api == "rapid" {
-		options = append(options, experimental.WithZonalBucketAPIs())
+		options = append(options, storage.WithAppendableUploads(), storage.WithGRPCBidiReads())
 		if os.Getenv("PULUMI_GCS_DIRECT_PATH") == "required" {
 			options = append(options, experimental.WithDirectConnectivityEnforced())
 		}

@@ -19,7 +19,6 @@ package diy
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -35,6 +34,7 @@ import (
 	"github.com/pulumi/pulumi/sdk/v3/go/common/util/retry"
 	"github.com/pulumi/pulumi/sdk/v3/go/property"
 
+	"github.com/segmentio/encoding/json"
 	"go.opentelemetry.io/otel"
 	"gocloud.dev/blob"
 	"gocloud.dev/gcerrors"
@@ -47,6 +47,7 @@ import (
 	"github.com/pulumi/pulumi/sdk/v3/go/common/apitype"
 	"github.com/pulumi/pulumi/sdk/v3/go/common/encoding"
 	"github.com/pulumi/pulumi/sdk/v3/go/common/resource/config"
+	"github.com/pulumi/pulumi/sdk/v3/go/common/tokens"
 	"github.com/pulumi/pulumi/sdk/v3/go/common/util/cmdutil"
 	"github.com/pulumi/pulumi/sdk/v3/go/common/util/contract"
 	"github.com/pulumi/pulumi/sdk/v3/go/common/util/logging"
@@ -276,7 +277,8 @@ func (b *diyBackend) getCheckpointWithJournal(
 }
 
 func unmarshalCheckpointBytes(byts []byte) (*apitype.CheckpointV3, int, []string, error) {
-	m := encoding.Compress(encoding.JSON, encoding.DetectCompression(byts))
+	m := encoding.Compress(diyJSONMarshaler, encoding.DetectCompression(byts))
+
 	return stack.UnmarshalVersionedCheckpointToLatestCheckpoint(m, byts)
 }
 
@@ -320,6 +322,26 @@ func marshalVersionedCheckpoint(
 		Features:   features,
 		Checkpoint: json.RawMessage(bytes),
 	}, nil
+}
+
+// marshalUntypedDeployment makes a checkpoint from a deployment that the caller supplies. The marshaler copies a
+// json.RawMessage without changes, so compact the deployment first to keep the checkpoint compact.
+func marshalUntypedDeployment(
+	stackName tokens.QName,
+	deployment *apitype.UntypedDeployment,
+) (*apitype.VersionedCheckpoint, error) {
+	contract.Requiref(deployment != nil, "deployment", "must not be nil")
+
+	compacted := *deployment
+	if len(deployment.Deployment) > 0 {
+		var buf bytes.Buffer
+		if err := json.Compact(&buf, deployment.Deployment); err != nil {
+			return nil, fmt.Errorf("compacting deployment: %w", err)
+		}
+		compacted.Deployment = buf.Bytes()
+	}
+
+	return stack.MarshalUntypedDeploymentToVersionedCheckpointWithMarshaler(diyJSONMarshaler, stackName, &compacted)
 }
 
 func (b *diyBackend) saveCheckpoint(

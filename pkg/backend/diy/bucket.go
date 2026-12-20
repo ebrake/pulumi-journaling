@@ -38,6 +38,9 @@ import (
 	"gocloud.dev/blob"
 )
 
+// azureMinUploadBlockSize is the smallest block size azblob's UploadStream uses.
+const azureMinUploadBlockSize = 1 << 20
+
 // Bucket is a wrapper around an underlying gocloud blob.Bucket.  It ensures that we pass all paths
 // to it normalized to forward-slash form like it requires.
 type Bucket interface {
@@ -176,7 +179,12 @@ func (b *wrappedBucket) WriteAll(ctx context.Context, key string, p []byte, opts
 			upload.HTTPHeaders = &azureblob.HTTPHeaders{}
 		}
 		upload.HTTPHeaders.BlobContentMD5 = sum[:]
-		upload.TransactionalValidation = azureblob.TransferValidationTypeComputeCRC64()
+		// UploadStream sends content smaller than one block as a single Put Blob, where Azure validates the MD5
+		// and rejects a request that also carries a CRC64. Staged blocks carry no MD5, so validate them with CRC64.
+		blockSize := max(upload.BlockSize, azureMinUploadBlockSize)
+		if int64(len(p)) >= blockSize {
+			upload.TransactionalValidation = azureblob.TransferValidationTypeComputeCRC64()
+		}
 		return nil
 	}
 	return b.bucket.Upload(ctx, filepath.ToSlash(key), bytes.NewReader(p), &options)
