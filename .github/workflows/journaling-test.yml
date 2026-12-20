@@ -2,9 +2,9 @@ name: Journaling validation
 
 on:
   push:
-    branches: [journaling, main]
+    branches: [journaling]
   pull_request:
-    branches: [journaling, main]
+    branches: [journaling]
   workflow_call:
   workflow_dispatch:
 
