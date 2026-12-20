@@ -24,6 +24,8 @@ import tempfile
 import urllib.request
 from pathlib import Path
 
+import tomllib
+
 ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -113,9 +115,24 @@ def asset_name(version, platform):
     return f"pulumi-journaling-v{version.replace('+', '-')}-{platform}.tar.gz"
 
 
+def check_python_project(config, root=ROOT):
+    """Fail before publishing a wheel whose version or SDK pin was not bumped."""
+    project = tomllib.loads((root / "pyproject.toml").read_text())["project"]
+    expected = {
+        "version": config["pythonVersion"],
+        "dependencies": [f"pulumi=={config['upstreamVersion']}"],
+    }
+    actual = {key: project.get(key) for key in expected}
+    if actual != expected:
+        raise ValueError(
+            f"pyproject.toml {actual} does not match journaling-release.json {expected}"
+        )
+
+
 def prepare_python(directory):
     manifest = json.loads((directory / "pulumi-cli.json").read_text())
     config = json.loads((ROOT / "journaling-release.json").read_text())
+    check_python_project(config)
     if (
         manifest["version"] != config["version"]
         or manifest["upstreamVersion"] != config["upstreamVersion"]

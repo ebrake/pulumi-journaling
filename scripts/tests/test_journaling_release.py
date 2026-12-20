@@ -24,6 +24,24 @@ def read_member(bundle, name):
 
 
 class ReleaseTests(unittest.TestCase):
+    def test_python_project_matches_release_config(self):
+        release.check_python_project(
+            json.loads((release.ROOT / "journaling-release.json").read_text())
+        )
+
+    def test_python_project_rejects_stale_version(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "pyproject.toml").write_text(
+                '[project]\nversion = "3.281.0.post1"\n'
+                'dependencies = ["pulumi==3.281.0"]\n'
+            )
+            with self.assertRaises(ValueError):
+                release.check_python_project(
+                    {"pythonVersion": "3.282.0.post1", "upstreamVersion": "3.282.0"},
+                    root,
+                )
+
     def test_asset_name_has_no_plus(self):
         self.assertEqual(
             release.asset_name("3.274.1+journaling.1", "linux-arm64"),
