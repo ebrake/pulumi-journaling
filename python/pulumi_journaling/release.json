@@ -1,0 +1,25 @@
+{
+  "schemaVersion": 1,
+  "repository": "ebrake/pulumi-journaling",
+  "version": "3.284.0+journaling.1",
+  "upstreamVersion": "3.284.0",
+  "sourceCommit": "f984f528e98cd06f308fe8ce83145deaa8825a3f",
+  "artifacts": {
+    "darwin-amd64": {
+      "url": "https://github.com/ebrake/pulumi-journaling/releases/download/v3.284.0+journaling.1/pulumi-journaling-v3.284.0-journaling.1-darwin-amd64.tar.gz",
+      "sha256": "408528bc6d16d2a24561d50bf2adad3df184ea9f46908f9b9fb3d9180da397d4"
+    },
+    "darwin-arm64": {
+      "url": "https://github.com/ebrake/pulumi-journaling/releases/download/v3.284.0+journaling.1/pulumi-journaling-v3.284.0-journaling.1-darwin-arm64.tar.gz",
+      "sha256": "a18e9e3a728203374add7a8fb73066ba090e8e08705a041d42eebee07ca3d50f"
+    },
+    "linux-amd64": {
+      "url": "https://github.com/ebrake/pulumi-journaling/releases/download/v3.284.0+journaling.1/pulumi-journaling-v3.284.0-journaling.1-linux-amd64.tar.gz",
+      "sha256": "08366dc1ad0c8d29d60fed9365185ee837501776b972f688c5b808f804460a0c"
+    },
+    "linux-arm64": {
+      "url": "https://github.com/ebrake/pulumi-journaling/releases/download/v3.284.0+journaling.1/pulumi-journaling-v3.284.0-journaling.1-linux-arm64.tar.gz",
+      "sha256": "610ce74cfaff784f625342be744c8c698d37d477beaa0af13fa31d1a7b7db38d"
+    }
+  }
+}
