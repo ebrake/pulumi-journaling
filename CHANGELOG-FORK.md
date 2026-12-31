@@ -2,6 +2,12 @@
 
 Changes specific to this fork. CLI versions use `+journaling.N`; Python distributions use `.postN`.
 
+## 3.284.0+journaling.1 — 2026-12-30
+
+Python: `pulumi-journaling==3.284.0.post1`
+
+- Upgrade the fork to [Pulumi 3.284.0](https://github.com/pulumi/pulumi/releases/tag/v3.284.0)
+
 ## 3.283.0+journaling.1 — 2026-12-23
 
 Python: `pulumi-journaling==3.283.0.post1`
